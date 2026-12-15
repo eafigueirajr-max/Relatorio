@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal do Aluno — Consulta de Notas e Frequência (2025/1)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Cabeçalho -->
+  <header class="bg-slate-900 text-white shadow-md">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-lg">
+          25.1
+        </div>
+        <div>
+          <h1 class="text-lg font-bold leading-tight">Consulta Acadêmica — Semestre 2025/1</h1>
+          <p class="text-xs text-slate-400">Acompanhamento de Notas, Atividades e Frequência</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <label for="excelUpload" class="cursor-pointer bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-3 py-2 rounded-lg transition flex items-center gap-2">
+          <span>Atualizar Planilha (.xlsx)</span>
+          <input type="file" id="excelUpload" accept=".xlsx,.xls" class="hidden" />
+        </label>
+        <button id="exportHtmlBtn" class="hidden bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+          Baixar HTML Atualizado
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
+
+    <!-- Caixa de Busca por Matrícula -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
+      <div class="max-w-xl mx-auto text-center">
+        <h2 class="text-xl font-bold text-slate-900 mb-2">Consulte seu Desempenho</h2>
+        <p class="text-sm text-slate-500 mb-6">
+          Digite seu número de matrícula exatamente como consta no sistema acadêmico (ex.: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">18.2.1436</code>).
+        </p>
+
+        <form id="searchForm" class="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            id="matriculaInput"
+            placeholder="Ex: 22.2.1991"
+            required
+            class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-base font-medium tracking-wide"
+          />
+          <button
+            type="submit"
+            class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-6 py-3 rounded-xl transition shadow-sm"
+          >
+            Consultar
+          </button>
+        </form>
+
+        <p id="errorMsg" class="hidden mt-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg py-2 px-3">
+          Matrícula não encontrada nas turmas registradas. Verifique a pontuação e tente novamente.
+        </p>
+      </div>
+    </section>
+
+    <!-- Área de Resultados -->
+    <section id="resultSection" class="hidden space-y-6">
+
+      <!-- Cabeçalho do Aluno -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Estudante Identificado</span>
+          <h3 id="studentName" class="text-2xl font-bold text-slate-900 mt-0.5">—</h3>
+          <p class="text-sm text-slate-500 mt-1">Matrícula: <strong id="studentMatricula" class="text-slate-700">—</strong></p>
+        </div>
+
+        <!-- Abas de Disciplinas do Aluno -->
+        <div id="courseTabs" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Cards de Resumo (KPIs) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-medium text-slate-500 uppercase">Nota Acumulada (0 a 10)</p>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpiNotaFinal" class="text-3xl font-bold text-slate-900">0.0</span>
+            <span class="text-xs text-slate-400">/ 10.0</span>
+          </div>
+          <p id="kpiStatusNota" class="text-xs text-slate-500 mt-2">Em andamento</p>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-medium text-slate-500 uppercase">Pontuação Total (100 pts)</p>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpiTotalPts" class="text-3xl font-bold text-indigo-600">0.0</span>
+            <span class="text-xs text-slate-400">/ 100 pts</span>
+          </div>
+          <div class="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
+            <div id="kpiProgressBar" class="bg-indigo-600 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-medium text-slate-500 uppercase">Total de Faltas</p>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpiFaltas" class="text-3xl font-bold text-slate-900">0</span>
+            <span class="text-xs text-slate-400">horas/aula</span>
+          </div>
+          <p id="kpiFaltasInfo" class="text-xs text-slate-500 mt-2">Baseado nas aulas lançadas</p>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-medium text-slate-500 uppercase">Presença Registrada</p>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpiPresencaPct" class="text-3xl font-bold text-emerald-600">100%</span>
+          </div>
+          <p id="kpiPresencaCount" class="text-xs text-slate-500 mt-2">0 de 0 aulas</p>
+        </div>
+      </div>
+
+      <!-- Grade de Detalhes: Avaliações e Atividades -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- Composição da Nota -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <h4 class="text-base font-bold text-slate-900 mb-4">Composição das Avaliações</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="text-xs text-slate-500 uppercase bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th class="py-3 px-4">Avaliação</th>
+                  <th class="py-3 px-4 text-right">Valor Máx.</th>
+                  <th class="py-3 px-4 text-right">Sua Nota</th>
+                </tr>
+              </thead>
+              <tbody id="gradesTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Atividades / TBL / Mapas -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h4 class="text-base font-bold text-slate-900">Atividades (TBL / Sínteses / Mapas)</h4>
+            <span id="tblBadge" class="text-xs font-semibold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full">
+              TBL: 0 / 20 pts
+            </span>
+          </div>
+          <div id="activitiesGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+
+      </div>
+
+      <!-- Histórico de Frequência -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h4 class="text-base font-bold text-slate-900">Registro de Frequência por Data</h4>
+            <p class="text-xs text-slate-500">Cada dia de aula contabilizado equivale a 2 horas/aula.</p>
+          </div>
+          <div class="flex items-center gap-4 text-xs">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Presente</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span> Falta</span>
+          </div>
+        </div>
+        <div id="attendanceGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3"></div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+    Dashboard Acadêmica 2025/1 • Consulta individual via matrícula
+  </footer>
+
+  <!-- Dados Extraídos da Planilha Controle 2025_1.xlsx -->
+  <script id="database-script">
+    let DATABASE = {
+      "MEC401": {
+        "code": "MEC401",
+        "students": [
+          {
+            "matricula": "18.2.1436",
+            "nome": "FABIANA AMARO RIBEIRO TEIXEIRA",
+            "activities": [
+              { "group": "Módulo 1", "name": "TBL1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "volume controle", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese2", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "multipla escolha", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "Rankine", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "refrigeração", "score": 1, "max": 1 }
+            ],
+            "tbl_total": 17.14,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": true },
+              { "date": "06/05/2025", "present": true },
+              { "date": "12/05/2025", "present": false },
+              { "date": "20/05/2025", "present": true },
+              { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "19.1.1022",
+            "nome": "GUILHERME MARTINS DE SOUZA",
+            "activities": [
+              { "group": "Módulo 1", "name": "TBL1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "volume controle", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese2", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "multipla escolha", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "Rankine", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "refrigeração", "score": 1, "max": 1 }
+            ],
+            "tbl_total": 17.14,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false },
+              { "date": "06/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false },
+              { "date": "20/05/2025", "present": true },
+              { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "20.1.1045",
+            "nome": "GUSTAVO HENRIQUE GUERREIRO ABRANTES",
+            "activities": [
+              { "group": "Módulo 1", "name": "TBL1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "volume controle", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese2", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "multipla escolha", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "Rankine", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "refrigeração", "score": 1, "max": 1 }
+            ],
+            "tbl_total": 17.14,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 6,
+            "attendance": [
+              { "date": "05/05/2025", "present": false },
+              { "date": "06/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true },
+              { "date": "20/05/2025", "present": true },
+              { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "19.1.1166",
+            "nome": "ROGERIO MARIANO DE ALMEIDA JUNIOR",
+            "activities": [
+              { "group": "Módulo 1", "name": "TBL1", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese1", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "volume controle", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese2", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "multipla escolha", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "Rankine", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "refrigeração", "score": null, "max": 1 }
+            ],
+            "tbl_total": 0,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false },
+              { "date": "06/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true },
+              { "date": "20/05/2025", "present": true },
+              { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.1.1331",
+            "nome": "SAMANTA TAMIRES MOTTA DE SOUZA",
+            "activities": [
+              { "group": "Módulo 1", "name": "TBL1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese1", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "volume controle", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "sintese2", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "multipla escolha", "score": null, "max": 1 },
+              { "group": "Módulo 1", "name": "Rankine", "score": 1, "max": 1 },
+              { "group": "Módulo 1", "name": "refrigeração", "score": 1, "max": 1 }
+            ],
+            "tbl_total": 17.14,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 0,
+            "attendance": [
+              { "date": "05/05/2025", "present": true },
+              { "date": "06/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true },
+              { "date": "20/05/2025", "present": true },
+              { "date": "09/06/2025", "present": true }
+            ]
+          }
+        ]
+      },
+      "MEC134": {
+        "code": "MEC134",
+        "students": [
+          {
+            "matricula": "22.2.1991",
+            "nome": "ANA FLAVIA XAVIER TOMAS",
+            "activities": [
+              { "group": "Geral", "name": "tbl1", "score": null, "max": null },
+              { "group": "Geral", "name": "tbl2", "score": null, "max": null },
+              { "group": "Geral", "name": "tbl3", "score": null, "max": null },
+              { "group": "Geral", "name": "Mapa", "score": null, "max": null },
+              { "group": "Módulo 5", "name": "Mapa", "score": null, "max": null },
+              { "group": "sintese artigo", "name": "Mapa", "score": null, "max": null },
+              { "group": "módulo 7", "name": "Mapa", "score": null, "max": null },
+              { "group": "Módulo 8", "name": "Mapa", "score": null, "max": null },
+              { "group": "Módulo 9.1", "name": "TBL", "score": null, "max": null },
+              { "group": "Módulo 9.2", "name": "TBL", "score": null, "max": null }
+            ],
+            "tbl_total": null,
+            "prova1": null,
+            "prova2": null,
+            "trabalho": null,
+            "exame_final": null,
+            "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": true },
+              { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true },
+              { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true },
+              { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "23.1.1949",
+            "nome": "BARBARA COSTA DE ALMEIDA",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "18.2.6962",
+            "nome": "BRIGITTE DISHIN ARAUJO FERNANDES",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 10,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": false }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": false }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "22.2.1015",
+            "nome": "DAVI RODRIGUES DE OLIVEIRA SANTOS",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "20.2.1191",
+            "nome": "ELAINE CRISTINA AMANCIO MOREIRA",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "22.1.1165",
+            "nome": "FELIPE DE LARA",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 0,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "18.1.5938",
+            "nome": "JEFFERSON VINICIUS ANDRADE COTTA",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": false },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "20.1.1080",
+            "nome": "LUCAS PROSPERI RODRIGUES",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 14,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "14/05/2025", "present": false },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": false },
+              { "date": "02/06/2025", "present": false }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": false }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "19.2.1112",
+            "nome": "PEDRO HENRIQUE LISBOA PINHEIRO",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": false }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "20.2.1450",
+            "nome": "RAIENE BARBARA DE MATOS",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 0,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "19.2.1226",
+            "nome": "ROCHEL RODRIGUES ALVES XAVIER PINTO",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 14,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": false }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": false }, { "date": "21/05/2025", "present": false },
+              { "date": "02/06/2025", "present": false }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": false }, { "date": "11/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "22.1.1949",
+            "nome": "THAIS MARIANA CORDEIRO DE SOUZA",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 6,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": false }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": false }, { "date": "11/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "22.1.1141",
+            "nome": "UMBERTO MAGNO SOL FERNANDES NASCIMENTO",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 0,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.2.1116",
+            "nome": "WILLIAN JUNQUEIRA DE OLIVEIRA JERONIMO",
+            "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 0,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "14/05/2025", "present": true },
+              { "date": "19/05/2025", "present": true }, { "date": "21/05/2025", "present": true },
+              { "date": "02/06/2025", "present": true }, { "date": "04/06/2025", "present": true },
+              { "date": "09/06/2025", "present": true }, { "date": "11/06/2025", "present": true }
+            ]
+          }
+        ]
+      },
+      "MEC171": {
+        "code": "MEC171",
+        "students": [
+          {
+            "matricula": "21.2.1084", "nome": "ARYANE PESSOA DUARTE", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 16,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "19/05/2025", "present": false },
+              { "date": "21/05/2025", "present": false }, { "date": "02/06/2025", "present": false },
+              { "date": "04/06/2025", "present": false }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "19.2.1320", "nome": "GABRIELA DE OLIVEIRA BRITO", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 10,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": false },
+              { "date": "21/05/2025", "present": false }, { "date": "02/06/2025", "present": false },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.2.1380", "nome": "GABRIEL ROMANO GROSSI", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.2.1061", "nome": "GEOVANNA RODRIGUES CRUZ", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.2.1183", "nome": "JULIO MARCOS BORGES GONCALVES", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "20.1.1363", "nome": "JUSSARA SANTANA MAROTA", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 10,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "19/05/2025", "present": false },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": false }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "18.2.1371", "nome": "LARISSA GARDENIA CARVALHO CRAVO ROXO", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "20.1.1225", "nome": "MARMORELIETE GUARNIERE HIPOLITO", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": false },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": false },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "20.2.1456", "nome": "MATHEUS FILIPE GOMES SANTOS", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 6,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "19.2.1210", "nome": "PEDRO CORCETTI VITOR", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "21.1.1281", "nome": "PEDRO IVO RIBEIRO ABREU GONCALVES TAVARES", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": true }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "19.2.1278", "nome": "RHAIAN SOUZA CAJAHIBA", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 4,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          },
+          {
+            "matricula": "17.2.1583", "nome": "VANESSA DE FATIMA SOUZA PATROCINIO", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 16,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": false }, { "date": "19/05/2025", "present": false },
+              { "date": "21/05/2025", "present": false }, { "date": "02/06/2025", "present": false },
+              { "date": "04/06/2025", "present": false }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "22.1.1301", "nome": "VICTOR HUGO SOARES SILVA", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 8,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": false },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "20.2.1127", "nome": "VICTOR MARTINS SANTOS", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 6,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": false },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": false }
+            ]
+          },
+          {
+            "matricula": "21.2.1346", "nome": "YURI JUDSON GOMES", "activities": [],
+            "tbl_total": null, "prova1": null, "prova2": null, "trabalho": null, "exame_final": null, "faltas": 2,
+            "attendance": [
+              { "date": "05/05/2025", "present": false }, { "date": "07/05/2025", "present": true },
+              { "date": "12/05/2025", "present": true }, { "date": "19/05/2025", "present": true },
+              { "date": "21/05/2025", "present": true }, { "date": "02/06/2025", "present": true },
+              { "date": "04/06/2025", "present": true }, { "date": "09/06/2025", "present": true }
+            ]
+          }
+        ]
+      }
+    };
+  </script>
+
+  <script>
+    let currentMatches = [];
+    let activeCourseIndex = 0;
+
+    const searchForm = document.getElementById('searchForm');
+    const matriculaInput = document.getElementById('matriculaInput');
+    const errorMsg = document.getElementById('errorMsg');
+    const resultSection = document.getElementById('resultSection');
+
+    // Busca pela matrícula
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const query = matriculaInput.value.trim().toLowerCase();
+      if (!query) return;
+
+      currentMatches = [];
+      Object.values(DATABASE).forEach(course => {
+        const found = course.students.find(s => String(s.matricula).trim().toLowerCase() === query);
+        if (found) {
+          currentMatches.push({ courseCode: course.code, student: found });
+        }
+      });
+
+      if (currentMatches.length === 0) {
+        errorMsg.classList.remove('hidden');
+        resultSection.classList.add('hidden');
+      } else {
+        errorMsg.classList.add('hidden');
+        resultSection.classList.remove('hidden');
+        activeCourseIndex = 0;
+        renderDashboard();
+      }
+    });
+
+    function renderDashboard() {
+      const match = currentMatches[activeCourseIndex];
+      const st = match.student;
+
+      document.getElementById('studentName').textContent = st.nome;
+      document.getElementById('studentMatricula').textContent = st.matricula;
+
+      // Renderiza abas das disciplinas
+      const tabsContainer = document.getElementById('courseTabs');
+      tabsContainer.innerHTML = '';
+      currentMatches.forEach((m, idx) => {
+        const btn = document.createElement('button');
+        btn.className = idx === activeCourseIndex
+          ? 'px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white shadow-sm'
+          : 'px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+        btn.textContent = m.courseCode;
+        btn.onclick = () => {
+          activeCourseIndex = idx;
+          renderDashboard();
+        };
+        tabsContainer.appendChild(btn);
+      });
+
+      // Cálculos de notas
+      const tbl = st.tbl_total ?? 0;
+      const p1 = st.prova1 ?? 0;
+      const p2 = st.prova2 ?? 0;
+      const trab = st.trabalho ?? 0;
+      const totalPts = +(tbl + p1 + p2 + trab).toFixed(2);
+      const notaFinal = +(totalPts / 10).toFixed(2);
+
+      document.getElementById('kpiNotaFinal').textContent = notaFinal.toFixed(1);
+      document.getElementById('kpiTotalPts').textContent = totalPts.toFixed(1);
+      document.getElementById('kpiProgressBar').style.width = `${Math.min(100, totalPts)}%`;
+
+      const statusEl = document.getElementById('kpiStatusNota');
+      if (st.prova1 === null && st.prova2 === null) {
+        statusEl.textContent = 'Provas ainda não lançadas';
+        statusEl.className = 'text-xs text-amber-600 font-medium mt-2';
+      } else if (notaFinal >= 6.0) {
+        statusEl.textContent = 'Média atingida (≥ 6,0)';
+        statusEl.className = 'text-xs text-emerald-600 font-semibold mt-2';
+      } else {
+        statusEl.textContent = 'Abaixo da média (6,0)';
+        statusEl.className = 'text-xs text-rose-600 font-semibold mt-2';
+      }
+
+      // Faltas e Presença
+      const totalAulas = st.attendance.length;
+      const presencas = st.attendance.filter(a => a.present).length;
+      const pct = totalAulas > 0 ? Math.round((presencas / totalAulas) * 100) : 100;
+
+      document.getElementById('kpiFaltas').textContent = st.faltas ?? 0;
+      document.getElementById('kpiPresencaPct').textContent = `${pct}%`;
+      document.getElementById('kpiPresencaPct').className = pct >= 75
+        ? 'text-3xl font-bold text-emerald-600'
+        : 'text-3xl font-bold text-rose-600';
+      document.getElementById('kpiPresencaCount').textContent = `${presencas} de ${totalAulas} dias registrados`;
+
+      // Tabela de Avaliações
+      const tbody = document.getElementById('gradesTableBody');
+      const rows = [
+        { label: 'Atividades / TBL / Mapas', max: '20,0 pts', val: st.tbl_total !== null ? `${st.tbl_total.toFixed(2)} pts` : 'Pendente' },
+        { label: 'Prova 1', max: '35,0 pts', val: st.prova1 !== null ? `${st.prova1.toFixed(1)} pts` : 'Não lançada' },
+        { label: 'Prova 2', max: '35,0 pts', val: st.prova2 !== null ? `${st.prova2.toFixed(1)} pts` : 'Não lançada' },
+        { label: 'Trabalho', max: '10,0 pts', val: st.trabalho !== null ? `${st.trabalho.toFixed(1)} pts` : 'Não lançado' },
+        { label: 'Exame Final', max: '10,0', val: st.exame_final !== null ? st.exame_final.toFixed(1) : '—' }
+      ];
+
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td class="py-3 px-4 font-medium text-slate-800">${r.label}</td>
+          <td class="py-3 px-4 text-right text-slate-500">${r.max}</td>
+          <td class="py-3 px-4 text-right font-semibold ${r.val.includes('pts') ? 'text-indigo-600' : 'text-slate-400'}">${r.val}</td>
+        </tr>
+      `).join('');
+
+      // Grid de Atividades
+      document.getElementById('tblBadge').textContent = st.tbl_total !== null
+        ? `TBL: ${st.tbl_total.toFixed(2)} / 20 pts`
+        : 'TBL: Aguardando notas';
+
+      const actGrid = document.getElementById('activitiesGrid');
+      if (!st.activities || st.activities.length === 0) {
+        actGrid.innerHTML = `<p class="text-sm text-slate-400 col-span-2">Nenhuma atividade lançada para esta turma ainda.</p>`;
+      } else {
+        actGrid.innerHTML = st.activities.map(act => {
+          const done = act.score !== null && act.score !== undefined;
+          return `
+            <div class="flex items-center justify-between p-3 rounded-xl border ${done ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'}">
+              <div>
+                <p class="text-xs text-slate-400">${act.group}</p>
+                <p class="text-sm font-semibold text-slate-800">${act.name}</p>
+              </div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-lg ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}">
+                ${done ? `${act.score}${act.max ? '/' + act.max : ''}` : '—'}
+              </span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Grid de Frequência
+      const attGrid = document.getElementById('attendanceGrid');
+      attGrid.innerHTML = st.attendance.map(a => `
+        <div class="p-3 rounded-xl border text-center ${a.present ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50/60 border-rose-200'}">
+          <p class="text-xs font-semibold text-slate-700">${a.date}</p>
+          <p class="text-xs font-bold mt-1 ${a.present ? 'text-emerald-600' : 'text-rose-600'}">
+            ${a.present ? 'Presente' : 'Falta'}
+          </p>
+        </div>
+      `).join('');
+    }
+
+    // Leitor de Planilha Excel (.xlsx) para atualização pelo professor
+    document.getElementById('excelUpload').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const workbook = XLSX.read(evt.target.result, { type: 'binary', cellDates: true });
+        const newDB = {};
+        const courseCodes = workbook.SheetNames.filter(name => !name.trim().endsWith('P'));
+
+        courseCodes.forEach(code => {
+          const wsG = workbook.Sheets[code];
+          const wsP = workbook.Sheets[`${code} P`];
+          if (!wsG) return;
+
+          const rowsG = XLSX.utils.sheet_to_json(wsG, { header: 1, defval: null });
+          const rowsP = wsP ? XLSX.utils.sheet_to_json(wsP, { header: 1, defval: null }) : [];
+
+          // Localiza linha de referência na aba de notas (onde Prova 1 == 35)
+          const refIdxG = rowsG.findIndex((r, i) => i > 1 && r[10] == 35);
+          const refRowG = refIdxG >= 0 ? rowsG[refIdxG] : [];
+
+          // Localiza coluna "Total" (TBL)
+          const totalColIdx = rowsG[0].findIndex(h => String(h || '').trim().toLowerCase() === 'total');
+
+          // Mapeia atividades
+          const actMeta = [];
+          let curGroup = 'Geral';
+          for (let c = 2; c < totalColIdx; c++) {
+            if (rowsG[0][c]) curGroup = String(rowsG[0][c]).trim();
+            actMeta.push({
+              col: c,
+              group: curGroup,
+              name: String(rowsG[1][c] || `Ativ ${c-1}`).trim(),
+              max: typeof refRowG[c] === 'number' ? refRowG[c] : null
+            });
+          }
+
+          // Mapeia datas da aba de presença
+          const refIdxP = rowsP.findIndex((r, i) => i > 1 && String(r[1] || '').trim().toLowerCase().startsWith('ref'));
+          const refRowP = refIdxP >= 0 ? rowsP[refIdxP] : [];
+          const faltasColP = rowsP[0] ? rowsP[0].findIndex((h, idx) =>
+            String(h || '').trim().toLowerCase() === 'faltas' ||
+            String((rowsP[1] || [])[idx] || '').trim().toLowerCase() === 'faltas'
+          ) : -1;
+
+          const dateCols = [];
+          if (rowsP.length > 1 && faltasColP > 2) {
+            for (let c = 2; c < faltasColP; c++) {
+              const cellDate = rowsP[1][c];
+              if (cellDate instanceof Date || refRowP[c] === 1) {
+                const dStr = cellDate instanceof Date
+                  ? cellDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' })
+                  : `Aula ${c - 1}`;
+                dateCols.push({ col: c, date: dStr });
+              }
+            }
+          }
+
+          const pMap = {};
+          for (let r = 2; r < (refIdxP >= 0 ? refIdxP : rowsP.length); r++) {
+            const mat = String(rowsP[r][0] || '').trim();
+            if (!mat) continue;
+            pMap[mat] = {
+              faltas: typeof rowsP[r][faltasColP] === 'number' ? rowsP[r][faltasColP] : 0,
+              attendance: dateCols.map(dc => ({
+                date: dc.date,
+                present: rowsP[r][dc.col] === 1
+              }))
+            };
+          }
+
+          const students = [];
+          const limitG = refIdxG >= 0 ? refIdxG : rowsG.length;
+          for (let r = 2; r < limitG; r++) {
+            const mat = String(rowsG[r][0] || '').trim();
+            const nome = String(rowsG[r][1] || '').trim();
+            if (!mat) continue;
+
+            let sumSt = 0, sumMax = 0;
+            const activities = actMeta.map(m => {
+              const val = typeof rowsG[r][m.col] === 'number' ? rowsG[r][m.col] : null;
+              if (val !== null) sumSt += val;
+              if (m.max !== null) sumMax += m.max;
+              return { group: m.group, name: m.name, score: val, max: m.max };
+            });
+
+            const tblTotal = sumMax > 0 ? +((sumSt / sumMax) * 20).toFixed(2) : null;
+            const pInfo = pMap[mat] || { faltas: rowsG[r][totalColIdx + 7] || 0, attendance: [] };
+
+            students.push({
+              matricula: mat,
+              nome: nome,
+              activities,
+              tbl_total: tblTotal,
+              prova1: typeof rowsG[r][totalColIdx + 1] === 'number' ? rowsG[r][totalColIdx + 1] : null,
+              prova2: typeof rowsG[r][totalColIdx + 2] === 'number' ? rowsG[r][totalColIdx + 2] : null,
+              trabalho: typeof rowsG[r][totalColIdx + 4] === 'number' ? rowsG[r][totalColIdx + 4] : null,
+              exame_final: typeof rowsG[r][totalColIdx + 6] === 'number' ? rowsG[r][totalColIdx + 6] : null,
+              faltas: pInfo.faltas,
+              attendance: pInfo.attendance
+            });
+          }
+
+          newDB[code] = { code, students };
+        });
+
+        DATABASE = newDB;
+        document.getElementById('exportHtmlBtn').classList.remove('hidden');
+        alert('Planilha importada com sucesso! Clique em "Baixar HTML Atualizado" para salvar a nova versão do site.');
+      };
+      reader.readAsBinaryString(file);
+    });
+
+    // Exporta o HTML com os dados atualizados embutidos
+    document.getElementById('exportHtmlBtn').addEventListener('click', () => {
+      const dbScript = document.getElementById('database-script');
+      dbScript.textContent = `\n    let DATABASE = ${JSON.stringify(DATABASE, null, 2)};\n  `;
+      const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'index.html';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
